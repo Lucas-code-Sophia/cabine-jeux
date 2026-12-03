@@ -3,9 +3,9 @@ import * as sky from './skyjo.mjs';
 import * as uno from './uno.mjs';
 const games = { skyjo: sky, uno };
 const MAX_ID_LENGTH = 100;
-export function createHost(game, sessionId, random = Math.random) {
+export function createHost(game, sessionId, random = Math.random, options = {}) {
   if (!games[game] || typeof sessionId !== 'string' || !sessionId || sessionId.length > MAX_ID_LENGTH) throw new Error('Partie invalide');
-  let state = games[game].newRound({random}), revision = 0;
+  let state = games[game].newRound({random, ...(game === 'uno' ? {rules:options.rules ?? 'traditional'} : {})}), revision = 0;
   const seen = new Map();
   const view = p => ({ protocol: 1, type: 'snapshot', sessionId, game, revision, player: p, state: games[game].view(state, p) });
   function command(player, request) {
@@ -26,7 +26,7 @@ export function createHost(game, sessionId, random = Math.random) {
   }
   function nextRound(player) {
     if (player !== 0 || state.phase !== 'finished' || state.result.gameOver) throw new Error('Nouvelle manche impossible');
-    const options = game === 'skyjo' ? { scores: state.scores, first: state.result.finisher, random } : { scores: state.scores, dealer: 1 - state.dealer, random };
+    const options = game === 'skyjo' ? { scores: state.scores, first: state.result.finisher, random } : { scores: state.scores, dealer: 1 - state.dealer, rules: state.rules, random };
     state = games[game].newRound(options); revision++;
     return { host: view(0), guest: view(1) };
   }

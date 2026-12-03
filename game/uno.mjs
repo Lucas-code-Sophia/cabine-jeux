@@ -12,14 +12,15 @@ export function deck() {
 function shuffle(cards,random) { const a=[...cards]; for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a; }
 function check(c,m){if(!c)throw new Error(m)}
 function draw(s,n,random){for(let i=0;i<n;i++){if(!s.pile.length){check(s.discard.length>1,'Pioche épuisée');const top=s.discard.pop();s.pile=shuffle(s.discard,random);s.discard=[top]}s.hands[s.turn].push(s.pile.pop())}}
-export function newRound({scores=[0,0],dealer=1,random=Math.random}={}){
+export function newRound({scores=[0,0],dealer=1,random=Math.random,rules='traditional'}={}){
+ check(['traditional','family'].includes(rules),'Règles invalides');
  let pile=shuffle(deck(),random);const hands=[[],[]];for(let i=0;i<7;i++)for(let p=0;p<2;p++)hands[p].push(pile.pop());
  // Les cartes d'ouverture spéciales sont traitées selon la notice.
  let first=pile.pop();while(first.value==='+4'){pile.unshift(first);first=pile.pop()}
- let s={pile,hands,discard:[first],color:first.color,turn:1-dealer,dealer,scores:[...scores],phase:'play',drawnIndex:null,pending:null,challengeResult:null,unoWindow:null,result:null};
+ let s={pile,hands,discard:[first],color:first.color,turn:1-dealer,dealer,scores:[...scores],rules,phase:'play',drawnIndex:null,pending:null,stack:null,challengeResult:null,unoWindow:null,result:null};
  if(first.value==='joker'){s.phase='openingColor'}
  else if(first.value==='inverse'||first.value==='passe')s.turn=dealer;
- else if(first.value==='+2'){draw(s,2,random);s.turn=dealer}
+ else if(first.value==='+2'){if(rules==='family'){s.stack={value:'+2',count:2,player:dealer,last:false};s.phase='stack'}else{draw(s,2,random);s.turn=dealer}}
  return s;
 }
 function playable(s,c){return c.color===null||c.color===s.color||c.value===s.discard.at(-1).value}
@@ -56,20 +57,28 @@ export function apply(state,player,action,random=Math.random){
   if(!result.legal){s.phase='play';s.turn=player;return s}
   if(result.last){settle(s,result.player);return s}next(s,result.player,true);return s;
  }
+ if(action.type==='acceptStack') {
+  check(s.rules==='family'&&s.phase==='stack'&&s.stack,'Aucune pénalité à accepter');
+  const stack=s.stack;draw(s,stack.count,random);s.stack=null;
+  if(stack.last){settle(s,stack.player);return s}next(s,stack.player,true);return s;
+ }
  if(action.type==='draw') {check(s.phase==='play','Pioche impossible');draw(s,1,random);s.drawnIndex=s.hands[player].length-1;s.phase='drawn';return s}
  if(action.type==='pass') {check(s.phase==='drawn','Impossible de passer');next(s,player);return s}
- check(action.type==='play'&&(s.phase==='play'||s.phase==='drawn'),'Action impossible');
+ check(action.type==='play'&&(s.phase==='play'||s.phase==='drawn'||(s.rules==='family'&&s.phase==='stack')),'Action impossible');
  check(Number.isInteger(action.index)&&action.index>=0&&action.index<s.hands[player].length,'Carte invalide');
  if(s.phase==='drawn')check(action.index===s.drawnIndex,'Seule la carte piochée peut être jouée');
- const c=s.hands[player][action.index];check(playable(s,c),'Carte non jouable');
+ const c=s.hands[player][action.index];
+ if(s.phase==='stack') check(c.value===s.stack.value,'Posez une carte de même pénalité ou piochez');
+ else check(playable(s,c),'Carte non jouable');
  if(c.color===null)check(colors.includes(action.color),'Choisissez une couleur');
  const legal=c.value!=='+4'||!s.hands[player].some((x,i)=>i!==action.index&&x.color===s.color);
  s.hands[player].splice(action.index,1);s.discard.push(c);s.color=c.color??action.color;
  if(s.hands[player].length===1&&!action.sayUno)s.unoWindow={player};else s.unoWindow=null;
  const last=s.hands[player].length===0;
+ if(s.rules==='family'&&(c.value==='+2'||c.value==='+4')){const count=(s.stack?.count ?? 0)+(c.value==='+2'?2:4);s.stack={value:c.value,count,player,last};s.turn=1-player;s.phase='stack';s.drawnIndex=null;return s}
  if(c.value==='+4'){s.pending={player,legal,last,hand:[...s.hands[player]]};s.turn=1-player;s.phase='challenge';return s}
  if(c.value==='+2'){s.turn=1-player;draw(s,2,random);if(last)settle(s,player);else next(s,player,true);return s}
  if(last){settle(s,player);return s}
  next(s,player,['passe','inverse'].includes(c.value));return s;
 }
-export function view(s,player){check(player===0||player===1,'Joueur invalide');return {hand:s.hands[player],opponentCount:s.hands[1-player].length,top:s.discard.at(-1),color:s.color,pileCount:s.pile.length,turn:s.turn,phase:s.phase,scores:s.scores,unoWindow:s.unoWindow,result:s.result,drawnIndex:s.turn===player?s.drawnIndex:null,challengeResult:s.challengeResult?.challenger===player?s.challengeResult:null};}
+export function view(s,player){check(player===0||player===1,'Joueur invalide');return {hand:s.hands[player],opponentCount:s.hands[1-player].length,top:s.discard.at(-1),color:s.color,pileCount:s.pile.length,turn:s.turn,phase:s.phase,scores:s.scores,rules:s.rules,stack:s.stack,unoWindow:s.unoWindow,result:s.result,drawnIndex:s.turn===player?s.drawnIndex:null,challengeResult:s.challengeResult?.challenger===player?s.challengeResult:null};}

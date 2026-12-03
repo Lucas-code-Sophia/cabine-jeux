@@ -19,3 +19,4 @@ test('la synchronisation conserve une vue cohérente au fil des deux tours',()=>
  assert.equal((turn===0?r.guest:r.host).state.drawn,null);
  assert.throws(()=>host.command(1-turn,action('bad',rev+1,{type:'draw'})),/Action impossible/);
 });
+test('le mode famille est partagé aux deux joueurs',()=>{const host=createHost('uno','test',()=>0.5,{rules:'family'});assert.equal(host.view(0).state.rules,'family');assert.equal(host.view(1).state.rules,'family')});

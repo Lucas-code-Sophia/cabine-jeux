@@ -4,6 +4,7 @@ import { createHost } from '../game/session.mjs';
 
 const root = document.querySelector('#app');
 let game = null, state = null, player = 0, mode = 'menu', pending = null, notice = '', announce = false, lastAction = null;
+let selectedUnoRules = 'traditional';
 let network = false, role = null, connected = false, arbiter = null, sessionId = null, revision = 0, awaiting = false, connectionStatus = '';
 const native = window.webkit?.messageHandlers?.bluetooth;
 function sendNative(cmd, extra = {}) { native?.postMessage({cmd, ...extra}); }
@@ -55,18 +56,20 @@ function perform(p, action) {
     render();
   } catch (error) { notice = error.message; render(); }
 }
-function start(id, next = false) {
+function start(id, next = false, rules = selectedUnoRules) {
+  if (id === 'uno' && !next) selectedUnoRules = rules;
   if (network) {
     if (role !== 'host' || !connected) return;
     if (next) { try { broadcast(arbiter.nextRound(0)); } catch(e) { notice=e.message; render(); } return; }
     sessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    arbiter = createHost(id, sessionId); game = id; broadcast({host:arbiter.view(0),guest:arbiter.view(1)}); return;
+    arbiter = createHost(id, sessionId, Math.random, {rules: selectedUnoRules}); game = id; broadcast({host:arbiter.view(0),guest:arbiter.view(1)}); return;
   }
   game = id;
   if (id === 'skyjo') state = sky.newRound(next ? { scores: state.scores, first: state.result.finisher } : {});
-  else state = uno.newRound(next ? { scores: state.scores, dealer: 1 - state.dealer } : {});
+  else state = uno.newRound(next ? { scores: state.scores, dealer: 1 - state.dealer, rules: state.rules } : { rules: selectedUnoRules });
   passTo(id === 'skyjo' ? 0 : state.turn);
 }
+function chooseGame(id) { if (id === 'uno') { game = 'uno'; mode = 'uno-rules'; render(); } else start(id); }
 function header() {
   const head = el('header', '', 'topbar');
   const brand = el('div', '', 'brand'); brand.append(el('span', '✳', 'brand-mark'), el('span', 'cabine', 'brand-name'));
@@ -94,9 +97,12 @@ function showRules() {
   const top = el('div', '', 'rules-top'); top.append(el('h2', 'Comment jouer ?'), button('Fermer', () => overlay.remove(), 'rules-close')); dialog.append(top);
   for (const id of game ? [game] : ['skyjo', 'uno']) {
     dialog.append(el('h3', names[id]));
-    for (const [title, body] of rulesContent[id]) { const block=el('div','','rules-block'); block.append(el('strong',title),el('p',body)); dialog.append(block); }
+    for (const [title, body] of rulesContent[id]) {
+      if(id==='uno' && state?.rules==='family' && ['Cartes spéciales','Le joker +4'].includes(title)) continue;
+      const block=el('div','','rules-block'); block.append(el('strong',title),el('p',body)); dialog.append(block);
+    }
   }
-  dialog.append(el('p', 'Version classique à deux : 108 cartes à UNO et 150 à SKYJO. Les variantes maison ne sont pas activées.', 'rules-disclaimer'));
+  if (game === 'uno' && state?.rules === 'family') dialog.append(el('p', 'Règles famille : cumulez les +2 entre eux et les +4 entre eux ; les couleurs ne comptent pas. +4 toujours autorisé, sans contestation. Sinon piochez le total et passez votre tour.', 'rules-disclaimer')); else dialog.append(el('p', 'Version classique à deux : 108 cartes à UNO et 150 à SKYJO. Les variantes maison ne sont pas activées.', 'rules-disclaimer'));
   overlay.append(dialog); root.append(overlay);
 }
 function pill(text, cls = '') { return el('span', text, `pill ${cls}`); }
@@ -116,7 +122,7 @@ function menu() {
   const title = el('div', '', 'section-heading'); title.append(el('div', '01 / CHOISISSEZ VOTRE JEU', 'overline'), el('span', '2 jeux', 'muted')); root.append(title);
   const list = el('div', '', 'game-list');
   for (const [id, subtitle, desc, number] of [['skyjo', 'LE JEU DES PETITS SCORES', 'Retournez, échangez et visez le score le plus bas.', '01'], ['uno', 'LE CLASSIQUE HAUT EN COULEUR', 'Jouez vos cartes et soyez le premier à vider votre main.', '02']]) {
-    const card = button('', () => start(id), `game-choice choice-${id}`);
+    const card = button('', () => chooseGame(id), `game-choice choice-${id}`);
     const art = el('span', '', 'choice-art'); art.setAttribute('aria-hidden', 'true'); art.append(el('span', id === 'skyjo' ? '−2' : '7', 'mini-card mini-one'), el('span', id === 'skyjo' ? '4' : '↻', 'mini-card mini-two'));
     const copy = el('span', '', 'choice-copy'); copy.append(el('span', subtitle, 'choice-kicker'), el('strong', names[id]), el('span', desc, 'choice-description'));
     card.append(art, copy, el('span', '↗', 'choice-arrow')); card.setAttribute('aria-label', `Jouer à ${names[id]}`); list.append(card);
@@ -128,10 +134,19 @@ function menu() {
 function lobby() {
   root.append(header()); const panel=el('section','','center-screen');
   panel.append(el('div','✳','pass-symbol'),el('h1',role==='host'?'Créer une partie':'Rejoindre une partie'),el('p',connectionStatus || 'Initialisation du Bluetooth…'));
-  if (connected && role==='host') { panel.append(el('p','Choisissez un jeu pour commencer.')); for(const id of ['skyjo','uno']) panel.append(button(names[id],()=>start(id),'primary wide')); }
+  if (connected && role==='host') { panel.append(el('p','Choisissez un jeu pour commencer.')); for(const id of ['skyjo','uno']) panel.append(button(names[id],()=>chooseGame(id),'primary wide')); }
   if (connected && role==='guest') panel.append(el('p','En attente du choix de votre partenaire.'));
   if (!connected && connectionStatus && !connectionStatus.includes('Initialisation')) panel.append(button('Réessayer',()=>sendNative('start',{role}),'outline wide'));
   panel.append(button('Annuler',()=>{sendNative('stop');network=false;role=null;arbiter=null;connected=false;mode='menu';render()},'text-action'));root.append(panel);
+}
+function unoRulesChoice() {
+  root.append(header()); const section = el('section', '', 'rules-choice');
+  section.append(el('div', 'UNO · CHOISISSEZ VOS RÈGLES', 'overline'), el('h1', 'Comment voulez-vous jouer ?', 'game-title'), el('p', 'Le choix s’applique aux deux joueurs pour toute la partie.'));
+  for (const [value, title, description] of [
+    ['traditional', 'Règles traditionnelles', 'Pas de cumul : le +2 fait piocher 2 cartes. Le +4 se joue sans carte de la couleur active et peut être contesté.'],
+    ['family', 'Règles famille', 'Cumulez les +2 entre eux et les +4 entre eux, même de couleurs différentes. Vous pouvez jouer un +4 à tout moment ; il ne se conteste pas. Sinon, piochez le total et passez votre tour.']
+  ]) { const choice=button('',()=>start('uno',false,value),'choice rule-option'); choice.append(el('strong',title),el('span',description)); section.append(choice); }
+  section.append(button('Retour',()=>{ mode=network?'lobby':'menu';render(); },'text-action'));root.append(section);
 }
 function renderRevealConfirmation() {
   const section = el('section', '', 'reveal-summary');
@@ -190,7 +205,7 @@ function unoGame(readOnly = false) {
 
 
 
-  prompt(readOnly ? (awaiting ? 'Envoi du coup…' : 'Au tour de votre partenaire.') : notice || (state.phase === 'openingColor' ? 'Choisissez la couleur de départ.' : state.phase === 'challenge' ? 'Acceptez le +4 ou contestez son coup.' : state.phase === 'challengeResult' ? (v.challengeResult.legal ? 'Le +4 était valide : vous piochez six cartes.' : 'Le +4 était interdit : votre partenaire pioche quatre cartes.') : state.phase === 'drawn' ? 'Jouez la carte piochée si possible, ou passez votre tour.' : 'Posez une carte de la même couleur, du même symbole ou un joker.'));
+  prompt(readOnly ? (awaiting ? 'Envoi du coup…' : 'Au tour de votre partenaire.') : notice || (state.phase === 'openingColor' ? 'Choisissez la couleur de départ.' : state.phase === 'stack' ? `Pénalité : ${v.stack.count} cartes. Posez un ${v.stack.value} ou piochez le total.` : state.phase === 'challenge' ? 'Acceptez le +4 ou contestez son coup.' : state.phase === 'challengeResult' ? (v.challengeResult.legal ? 'Le +4 était valide : vous piochez six cartes.' : 'Le +4 était interdit : votre partenaire pioche quatre cartes.') : state.phase === 'drawn' ? 'Jouez la carte piochée si possible, ou passez votre tour.' : 'Posez une carte de la même couleur, du même symbole ou un joker.'));
   sectionTitle('Main adverse', `${v.opponentCount} carte${v.opponentCount === 1 ? '' : 's'}`);
   const opponent = el('div', '', 'opponent-hand'); opponent.setAttribute('aria-label', `${v.opponentCount} cartes chez votre partenaire`);
   for (let i = 0; i < v.opponentCount; i++) { const back = el('span', '✳', 'opponent-back'); back.setAttribute('aria-hidden', 'true'); opponent.append(back); } root.append(opponent);
@@ -198,18 +213,19 @@ function unoGame(readOnly = false) {
   const table = el('div', '', 'uno-table');
   const top = el('div', '', `uno-top ${v.top.color ?? 'joker'}`); top.append(el('small', v.top.color ?? 'joker'), el('strong', v.top.value));
   const meta = el('div', '', 'table-meta'); meta.append(el('span', 'COULEUR EN JEU', 'overline'), el('strong', v.color ?? 'À choisir'), el('span', `${v.pileCount} cartes dans la pioche`, 'muted')); table.append(top, meta); root.append(table);
-  if (!readOnly && state.phase === 'openingColor') colors(color => perform(player, { type: 'openingColor', color }));
+  if (!readOnly && state.phase === 'stack') { const row=el('div','','actions'); row.append(button(`Piocher ${v.stack.count} cartes`,()=>perform(player,{type:'acceptStack'}),'primary')); root.append(row); }
+  else if (!readOnly && state.phase === 'openingColor') colors(color => perform(player, { type: 'openingColor', color }));
   else if (!readOnly && state.phase === 'challenge') { const row = el('div', '', 'actions'); row.append(button('Accepter le +4', () => perform(player, { type: 'acceptFour' }), 'primary'), button('Contester', () => perform(player, { type: 'challengeFour' }), 'outline')); root.append(row); }
   else if (!readOnly && state.phase === 'challengeResult') { const result = v.challengeResult; sectionTitle('Main montrée lors de la contestation'); const shown = el('div', '', 'uno-hand'); if (!result.hand.length) shown.append(el('p', 'Aucune carte restante.')); result.hand.forEach(card => { const tile=el('div','',`uno-card ${card.color ?? 'joker'}`); tile.append(el('small',card.color ?? 'joker'),el('strong',card.value)); shown.append(tile); }); root.append(shown,button('Continuer',()=>perform(player,{type:'ackChallenge'}),'primary')); }
   else { const actions = el('div', '', 'actions'); actions.append(button('Piocher', () => perform(player, { type: 'draw' }), 'primary', readOnly || state.phase !== 'play'), button('Passer', () => perform(player, { type: 'pass' }), 'outline', readOnly || state.phase !== 'drawn')); root.append(actions); }
   if (!awaiting && state.unoWindow?.player !== player && state.unoWindow) root.append(button('Signaler l’oubli de UNO', () => perform(player, { type: 'catchUno' }), 'text-action'));
   sectionTitle('Votre main', `${v.hand.length} CARTE${v.hand.length === 1 ? '' : 'S'}`);
   const hand = el('div', '', 'uno-hand'); v.hand.forEach((card, index) => {
-    const b = button('', () => { if (card.color === null) { pending = index; render(); } else perform(player, { type: 'play', index, sayUno: announce }); }, `uno-card ${card.color ?? 'joker'} ${lastAction?.type === 'draw' && v.drawnIndex === index ? 'card-deal' : ''} ${pending === index ? 'selected' : ''}`, readOnly || !['play','drawn'].includes(state.phase));
+    const b = button('', () => { if (card.color === null) { pending = index; render(); } else perform(player, { type: 'play', index, sayUno: announce }); }, `uno-card ${card.color ?? 'joker'} ${lastAction?.type === 'draw' && v.drawnIndex === index ? 'card-deal' : ''} ${pending === index ? 'selected' : ''}`, readOnly || !['play','drawn','stack'].includes(state.phase) || (state.phase === 'stack' && card.value !== v.stack.value));
     b.append(el('small', card.color ?? 'joker'), el('strong', card.value)); b.setAttribute('aria-label', `${card.color ?? 'joker'} ${card.value}`); hand.append(b);
   }); root.append(hand);
-  const label = el('label', '', 'uno-toggle'); const input = document.createElement('input'); input.type = 'checkbox'; input.checked = announce; input.disabled = readOnly || !['play','drawn'].includes(state.phase); input.addEventListener('change', () => { announce = input.checked; }); label.append(input, el('span', 'Annoncer UNO en jouant cette carte')); root.append(label);
-  if (!readOnly && pending !== null && ['play','drawn'].includes(state.phase)) { sectionTitle('Choisissez une couleur'); colors(color => perform(player, { type: 'play', index: pending, color, sayUno: announce })); }
+  const label = el('label', '', 'uno-toggle'); const input = document.createElement('input'); input.type = 'checkbox'; input.checked = announce; input.disabled = readOnly || !['play','drawn','stack'].includes(state.phase); input.addEventListener('change', () => { announce = input.checked; }); label.append(input, el('span', 'Annoncer UNO en jouant cette carte')); root.append(label);
+  if (!readOnly && pending !== null && ['play','drawn','stack'].includes(state.phase)) { sectionTitle('Choisissez une couleur'); colors(color => perform(player, { type: 'play', index: pending, color, sayUno: announce })); }
 }
 function result() {
   const winner = state.result.gameOver ? (state.scores[0] === state.scores[1] ? null : (game === 'skyjo' ? (state.scores[0] < state.scores[1] ? 0 : 1) : (state.scores[0] > state.scores[1] ? 0 : 1))) : game === 'skyjo' ? (state.result.points[0] === state.result.points[1] ? null : state.result.points[0] < state.result.points[1] ? 0 : 1) : state.result.winner;
@@ -223,6 +239,7 @@ function render() {
   root.replaceChildren(); root.className = mode === 'menu' ? 'app app-home' : 'app app-game';
   if (mode === 'menu') { menu(); return; }
   if (mode === 'lobby') { lobby(); return; }
+  if (mode === 'uno-rules') { unoRulesChoice(); return; }
   root.append(header()); if (mode === 'reveal-confirm') { renderRevealConfirmation(); return; } if (mode === 'pass') { renderPass(); return; } if (mode === 'result') { result(); return; }
   scoreHeader();
   if(network && !connected) { prompt('Connexion interrompue. Quittez et rejoignez à nouveau pour reprendre.'); root.append(button('Rejoindre à nouveau',()=>sendNative('start',{role}), 'primary')); return; }
