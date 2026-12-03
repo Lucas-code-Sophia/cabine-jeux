@@ -22,3 +22,4 @@ test('ouverture de UNO et protection au passage du téléphone',()=>{
  find('Jouer à UNO').click();assert.ok(find('Je suis prêt·e  →'));find('Je suis prêt·e  →').click();
  assert.ok(root.all().some(n=>n.textContent==='La table'||n.textContent?.includes('joker ouvre')));
 });
+test('les règles sont accessibles depuis le jeu',()=>{find('Règles').click();assert.ok(find('Comment jouer ?'));assert.ok(find('Le joker +4'));});

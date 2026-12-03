@@ -18,3 +18,4 @@ test('colonne et dernier tour avec pénalité', () => {
  s.boards[1]=Array.from({length:12},()=>({value:-2,visible:true})); s.boards[1][0].visible=false;
  s=apply(s,1,{type:'draw'}); s=apply(s,1,{type:'discardDrawn',index:0}); assert.equal(s.phase,'finished'); assert.equal(s.result.raw[0],18); assert.equal(s.result.points[0],36);
 });
+test('la pioche vide est reconstituée sans déplacer la carte visible',()=>{let s=newRound({first:0});for(const p of [0,1]) for(const i of [0,1]) s=apply(s,p,{type:'reveal',index:i});s.pile=[];s.discard=[3,7,9];s=apply(s,0,{type:'draw'},()=>0);assert.equal(s.discard.at(-1),9);assert.equal(s.pile.length,1);assert.ok([3,7].includes(s.drawn))});

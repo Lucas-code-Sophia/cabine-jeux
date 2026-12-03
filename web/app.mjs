@@ -68,7 +68,34 @@ function start(id, next = false) {
 function header() {
   const head = el('header', '', 'topbar');
   const brand = el('div', '', 'brand'); brand.append(el('span', '✳', 'brand-mark'), el('span', 'cabine', 'brand-name'));
-  head.append(brand, el('span', 'JEUX À DEUX', 'top-label')); return head;
+  head.append(brand, button('Règles', showRules, 'rules-link')); return head;
+}
+const rulesContent = {
+  skyjo: [
+    ['Le but', 'Terminer la partie avec le moins de points. Après une manche où un joueur atteint 100 points, le total le plus bas gagne.'],
+    ['Mise en place', 'Chaque joueur reçoit 12 cartes cachées en 4 colonnes de 3 et en retourne 2. La plus grande somme commence.'],
+    ['À votre tour', 'Prenez la défausse visible et échangez-la avec une carte de votre grille. Ou piochez : gardez cette carte en l’échangeant, ou défaussez-la puis retournez une carte cachée.'],
+    ['Trois identiques', 'Trois cartes visibles identiques dans une colonne sont retirées.'],
+    ['Fin de manche', 'Quand un joueur a révélé toutes ses cartes restantes, l’autre joue encore une fois. On révèle et additionne les cartes. Si le joueur qui termine n’a pas strictement le plus petit score, son score positif est doublé.']
+  ],
+  uno: [
+    ['Le but', 'Débarrassez-vous de vos cartes. Le vainqueur marque les points restés dans la main adverse ; le premier à 500 points gagne.'],
+    ['À votre tour', 'Posez une carte de même couleur, chiffre ou symbole, ou un joker. Vous pouvez aussi piocher ; seule la carte piochée peut être jouée immédiatement.'],
+    ['Cartes spéciales', 'Passe et Inversion font rejouer le même joueur à deux. Le +2 fait piocher deux cartes à l’adversaire et lui fait passer son tour. Les jokers permettent de choisir la couleur.'],
+    ['Le joker +4', 'Il ne doit être posé que si vous ne possédez aucune carte de la couleur active. Votre adversaire peut contester : si le coup est illégal, vous piochez 4 cartes ; sinon, il en pioche 6.'],
+    ['Annonce UNO', 'Cochez « Annoncer UNO » avant de jouer votre avant-dernière carte. Un oubli peut être signalé et entraîne deux cartes de pénalité.']
+  ]
+};
+function showRules() {
+  const overlay = el('div', '', 'rules-overlay');
+  const dialog = el('section', '', 'rules-sheet'); dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', 'Règles des jeux');
+  const top = el('div', '', 'rules-top'); top.append(el('h2', 'Comment jouer ?'), button('Fermer', () => overlay.remove(), 'rules-close')); dialog.append(top);
+  for (const id of game ? [game] : ['skyjo', 'uno']) {
+    dialog.append(el('h3', names[id]));
+    for (const [title, body] of rulesContent[id]) { const block=el('div','','rules-block'); block.append(el('strong',title),el('p',body)); dialog.append(block); }
+  }
+  dialog.append(el('p', 'Ces règles résument le mode de jeu actuel. Certaines situations et variantes restent à valider.', 'rules-disclaimer'));
+  overlay.append(dialog); root.append(overlay);
 }
 function pill(text, cls = '') { return el('span', text, `pill ${cls}`); }
 function menu() {
@@ -181,7 +208,7 @@ function render() {
   scoreHeader();
   if(network && !connected) { prompt('Connexion interrompue. Quittez et rejoignez à nouveau pour reprendre.'); root.append(button('Rejoindre à nouveau',()=>sendNative('start',{role}), 'primary')); return; }
   if(network && awaiting) { prompt('Envoi du coup…'); return; }
-  if(network && ((game==='skyjo' && state.phase==='reveal' && state.reveals[player] >= 2) || (state.phase!=='reveal' && state.turn!==player))) { prompt('Au tour de votre partenaire.'); root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { sendNative('stop'); network=false; role=null; arbiter=null; mode='menu'; render(); } }, 'quit-button')); return; }
+  if(network && ((game==='skyjo' && state.phase==='reveal' && state.reveals[player] >= 2) || (state.phase!=='reveal' && state.turn!==player))) { prompt('Au tour de votre partenaire.'); if(game==='uno' && state.unoWindow && state.unoWindow.player !== player) root.append(button('Signaler l’oubli de UNO',()=>perform(player,{type:'catchUno'}),'primary'));  root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { sendNative('stop'); network=false; role=null; arbiter=null; mode='menu'; render(); } }, 'quit-button')); return; }
   if (game === 'skyjo') skyjo(); else unoGame();
   root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { if(network) sendNative('stop'); network=false;role=null;arbiter=null; mode = 'menu'; pending = null; render(); } }, 'quit-button'));
 }

@@ -103,3 +103,11 @@ Dans l'application, choisir **Créer une partie** sur un iPhone et **Rejoindre**
 ## Vérification et animations
 
 L'interface comprend des apparitions, une illustration animée, un retour visuel au toucher et une animation de fin de manche. Le réglage système « Réduire les animations » est respecté ; toutes les ressources restent locales. Les tests `node tests/ui.test.mjs` simulent le DOM et vérifient l'accueil ainsi que le début de partie des deux jeux. Ils complètent les tests des moteurs et du protocole, sans remplacer un test dans WebKit ou sur des iPhone physiques. Le serveur d'aperçu et Chromium ont été bloqués par les permissions de l'environnement : le rendu et les animations n'ont donc pas été vérifiés visuellement ici.
+
+## État de vérification avant essai sur iPhone
+
+L'icône iOS se trouve dans `ios/Assets.xcassets` et le bouton Règles affiche une aide directement dans le jeu. Les animations respectent le réglage de réduction des mouvements. Les tests Node couvrent plusieurs cas de pioche, de pénalité, de fin de manche, de masquage et de synchronisation ; les lancer avec `for f in tests/*.test.mjs; do node "$f" || exit 1; done`.
+
+La conformité exhaustive des jeux n'est pas garantie. Pour UNO, la révélation de la main pendant une contestation du +4 et la fenêtre d'annonce UNO restent simplifiées ; certains cas de fin, départ et égalités doivent être vérifiés. Pour SKYJO, le départ en cas d'égalité initiale utilise le joueur 1 par convention. Les règles affichées sont un résumé, pas une preuve de conformité complète.
+
+La première compilation Xcode, le rendu WebKit, les connexions Bluetooth sur les deux iPhone, les reprises après interruption et la distribution TestFlight restent à vérifier. L'hôte doit rester ouvert : sa fermeture fait perdre la partie ; la connexion au premier périphérique détecté n'est pas authentifiée. Ne pas considérer le jeu prêt pour un vol avant une partie complète en mode avion sur les deux appareils. Vérifier les droits sur les noms et jeux avant toute publication.
