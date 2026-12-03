@@ -1,0 +1,188 @@
+import * as sky from '../game/skyjo.mjs';
+import * as uno from '../game/uno.mjs';
+import { createHost } from '../game/session.mjs';
+
+const root = document.querySelector('#app');
+let game = null, state = null, player = 0, mode = 'menu', pending = null, notice = '', announce = false;
+let network = false, role = null, connected = false, arbiter = null, sessionId = null, revision = 0, awaiting = false, connectionStatus = '';
+const native = window.webkit?.messageHandlers?.bluetooth;
+function sendNative(cmd, extra = {}) { native?.postMessage({cmd, ...extra}); }
+function transmit(object) { if (!connected) { notice = 'Connexion interrompue.'; render(); return false; } sendNative('send', {data: JSON.stringify(object)}); return true; }
+function showSnapshot(snapshot) { game = snapshot.game; state = snapshot.state; player = snapshot.player; revision = snapshot.revision; sessionId = snapshot.sessionId; awaiting = false; pending = null; notice = ''; mode = state.phase === 'finished' ? 'result' : 'play'; render(); }
+function broadcast(result) { showSnapshot(result.host); transmit(result.guest); }
+window.addEventListener('cabine-bluetooth', event => {
+  const d = event.detail;
+  if (d.type === 'status') {
+    const was = connected; connected = !!d.connected; connectionStatus = d.status;
+    if (!connected) awaiting = false;
+    if (connected && !was && role === 'guest') transmit({protocol:1,type:'sync'});
+    if (connected && !was && role === 'host' && arbiter) transmit(arbiter.view(1));
+    render(); return;
+  }
+  if (d.type === 'error') { awaiting = false; notice = d.status; render(); return; }
+  if (d.type !== 'message') return;
+  try {
+    const msg = JSON.parse(d.data); if (msg.protocol !== 1) throw Error('Version incompatible');
+    if (role === 'host' && msg.type === 'sync') { if (arbiter) transmit(arbiter.view(1)); return; }
+    if (role === 'host' && msg.type === 'action' && arbiter) { try { broadcast(arbiter.command(1,msg)); } catch (e) { transmit({protocol:1,type:'error',message:e.message}); transmit(arbiter.view(1)); } return; }
+    if (role === 'guest' && msg.type === 'snapshot' && msg.player === 1) { showSnapshot(msg); return; }
+    if (role === 'guest' && msg.type === 'error') { awaiting = false; notice = msg.message; render(); }
+  } catch { notice = 'Message reçu invalide.'; render(); }
+});
+const names = { skyjo: 'SKYJO', uno: 'UNO' };
+function el(tag, text = '', cls = '') { const node = document.createElement(tag); node.textContent = text; node.className = cls; return node; }
+function button(text, fn, cls = '', disabled = false) { const node = el('button', text, cls); node.type = 'button'; node.disabled = disabled; node.addEventListener('click', fn); return node; }
+function passTo(next) { player = next; pending = null; notice = ''; announce = false; mode = 'pass'; render(); }
+function perform(p, action) {
+  if (network) {
+    if (!connected || awaiting) return;
+    const msg = {protocol:1,type:'action',sessionId,id:`${Date.now()}-${Math.random().toString(36).slice(2)}`,revision,action};
+    if (role === 'host') { try { broadcast(arbiter.command(0, msg)); } catch (e) { notice=e.message; render(); } }
+    else {
+      awaiting = transmit(msg); render();
+      if (awaiting) setTimeout(() => { if (awaiting && connected && revision === msg.revision) { awaiting = false; notice = 'Synchronisation demandée.'; transmit({protocol:1,type:'sync'}); render(); } }, 5000);
+    }
+    return;
+  }
+  try {
+    state = (game === 'skyjo' ? sky : uno).apply(state, p, action);
+    notice = ''; pending = null; announce = false;
+    if (state.phase === 'finished') mode = 'result';
+    else if (game === 'skyjo' && state.phase === 'reveal') { if (state.reveals[p] === 2) { passTo(1 - p); return; } }
+    else if (state.turn !== p) { passTo(state.turn); return; }
+    render();
+  } catch (error) { notice = error.message; render(); }
+}
+function start(id, next = false) {
+  if (network) {
+    if (role !== 'host' || !connected) return;
+    if (next) { try { broadcast(arbiter.nextRound(0)); } catch(e) { notice=e.message; render(); } return; }
+    sessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    arbiter = createHost(id, sessionId); game = id; broadcast({host:arbiter.view(0),guest:arbiter.view(1)}); return;
+  }
+  game = id;
+  if (id === 'skyjo') state = sky.newRound(next ? { scores: state.scores, first: state.result.finisher } : {});
+  else state = uno.newRound(next ? { scores: state.scores, dealer: 1 - state.dealer } : {});
+  passTo(id === 'skyjo' ? 0 : state.turn);
+}
+function header() {
+  const head = el('header', '', 'topbar');
+  const brand = el('div', '', 'brand'); brand.append(el('span', '✳', 'brand-mark'), el('span', 'cabine', 'brand-name'));
+  head.append(brand, el('span', 'JEUX À DEUX', 'top-label')); return head;
+}
+function pill(text, cls = '') { return el('span', text, `pill ${cls}`); }
+function menu() {
+  root.append(header());
+  if (native) {
+    const connect = el('div', '', 'network-panel');
+    connect.append(el('strong', 'Jouer sur deux iPhone'), el('p', 'Activez le Bluetooth sur les deux appareils.'));
+    const row = el('div', '', 'actions');
+    for (const [r,label] of [['host','Créer une partie'],['guest','Rejoindre']]) row.append(button(label,()=>{network=true;role=r;player=r==='host'?0:1;mode='lobby';sendNative('start',{role:r});render()},r==='host'?'primary':'outline'));
+    connect.append(row);root.append(connect);
+  }
+  const hero = el('section', '', 'hero');
+  hero.append(pill('LE PLAISIR DE JOUER ENSEMBLE', 'eyebrow'), el('h1', 'La partie commence ici.'), el('p', 'Deux joueurs, quelques cartes et tout le temps devant vous. Choisissez votre jeu et installez-vous confortablement.'));
+  const illustration = el('div', '', 'hero-art'); illustration.setAttribute('aria-hidden', 'true'); illustration.innerHTML = '<div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-card art-card-one"><span>✦</span></div><div class="art-card art-card-two"><span>7</span></div><div class="art-spark spark-one">✳</div><div class="art-spark spark-two">✦</div>';
+  hero.append(illustration); root.append(hero);
+  const title = el('div', '', 'section-heading'); title.append(el('div', '01 / CHOISISSEZ VOTRE JEU', 'overline'), el('span', '2 jeux', 'muted')); root.append(title);
+  const list = el('div', '', 'game-list');
+  for (const [id, subtitle, desc, number] of [['skyjo', 'LE JEU DES PETITS SCORES', 'Retournez, échangez et visez le score le plus bas.', '01'], ['uno', 'LE CLASSIQUE HAUT EN COULEUR', 'Jouez vos cartes et soyez le premier à vider votre main.', '02']]) {
+    const card = button('', () => start(id), `game-choice choice-${id}`);
+    const art = el('span', '', 'choice-art'); art.setAttribute('aria-hidden', 'true'); art.append(el('span', id === 'skyjo' ? '−2' : '7', 'mini-card mini-one'), el('span', id === 'skyjo' ? '4' : '↻', 'mini-card mini-two'));
+    const copy = el('span', '', 'choice-copy'); copy.append(el('span', subtitle, 'choice-kicker'), el('strong', names[id]), el('span', desc, 'choice-description'));
+    card.append(art, copy, el('span', '↗', 'choice-arrow')); card.setAttribute('aria-label', `Jouer à ${names[id]}`); list.append(card);
+  }
+  root.append(list);
+  const foot = el('aside', '', 'prototype-note'); foot.append(el('span', '✳', 'note-icon'), el('p', 'Pour le moment, jouez à deux sur un seul téléphone en vous le passant à tour de rôle. La connexion Bluetooth est en cours de développement.')); root.append(foot);
+  root.append(el('footer', 'FAIT POUR LES MOMENTS PARTAGÉS  ·  VERSION DE TEST', 'footer'));
+}
+function lobby() {
+  root.append(header()); const panel=el('section','','center-screen');
+  panel.append(el('div','✳','pass-symbol'),el('h1',role==='host'?'Créer une partie':'Rejoindre une partie'),el('p',connectionStatus || 'Initialisation du Bluetooth…'));
+  if (connected && role==='host') { panel.append(el('p','Choisissez un jeu pour commencer.')); for(const id of ['skyjo','uno']) panel.append(button(names[id],()=>start(id),'primary wide')); }
+  if (connected && role==='guest') panel.append(el('p','En attente du choix de votre partenaire.'));
+  if (!connected && connectionStatus && !connectionStatus.includes('Initialisation')) panel.append(button('Réessayer',()=>sendNative('start',{role}),'outline wide'));
+  panel.append(button('Annuler',()=>{sendNative('stop');network=false;role=null;arbiter=null;connected=false;mode='menu';render()},'text-action'));root.append(panel);
+}
+function renderPass() {
+  const section = el('section', '', 'center-screen');
+  section.append(el('div', '✳', 'pass-symbol'), pill(names[game], 'eyebrow'), el('h1', `À toi, joueur ${player + 1}.`), el('p', 'Passez le téléphone à votre partenaire. Les cartes restent à l’abri des regards.'));
+  section.append(button('Je suis prêt·e  →', () => { mode = 'play'; render(); }, 'primary wide'));
+  root.append(section);
+}
+function scoreHeader() {
+  const bar = el('div', '', 'score-header'); const left = el('div'); left.append(el('div', names[game], 'overline'), el('h1', `Joueur ${player + 1}`, 'game-title'));
+  const score = el('div', '', 'score-box'); score.append(el('span', 'SCORES', 'overline'), el('strong', `${state.scores[0]}  ·  ${state.scores[1]}`)); bar.append(left, score); root.append(bar);
+}
+function prompt(text) { const box = el('div', '', 'prompt'); box.append(el('span', '✦', 'prompt-icon'), el('span', text)); root.append(box); }
+function sectionTitle(title, detail = '') { const row = el('div', '', 'board-heading'); row.append(el('h2', title), el('span', detail, 'muted')); root.append(row); }
+function skyCard(card, index, own) {
+  const label = card === null ? '' : card.visible ? String(card.value) : '✳';
+  const cls = `sky-card ${card === null ? 'removed' : card.visible ? `value value-${Math.max(-2, Math.min(12, card.value))}` : 'face-down'} ${own ? '' : 'opponent-card'}`;
+  const b = button(label, () => {
+    if (state.phase === 'reveal') perform(player, { type: 'reveal', index });
+    else if (pending === 'discard') perform(player, { type: 'takeDiscard', index });
+    else if (pending === 'swap') perform(player, { type: 'swapDrawn', index });
+    else if (pending === 'throw') perform(player, { type: 'discardDrawn', index });
+    else { notice = 'Choisissez d’abord une action au centre de la table.'; render(); }
+  }, cls, !own || card === null);
+  b.setAttribute('aria-label', card === null ? 'Emplacement vide' : card.visible ? `Carte ${card.value}` : `Carte cachée ${index + 1}`);
+  return b;
+}
+function skyjo() {
+  const v = network ? state : sky.view(state, player);
+  const instruction = notice || (state.phase === 'reveal' ? `Retournez deux cartes de votre choix (${state.reveals[player]}/2).` : pending === 'discard' ? 'Choisissez une carte à échanger avec la défausse.' : pending === 'swap' ? 'Choisissez une carte à remplacer par votre pioche.' : pending === 'throw' ? 'Choisissez une carte cachée à retourner.' : state.phase === 'choose' ? 'Prenez une carte dans la pioche ou la défausse.' : 'Gardez la carte piochée ou défaussez-la.');
+  prompt(instruction);
+  sectionTitle('La table', `${v.pileCount} cartes restantes`);
+  const table = el('div', '', 'table-row');
+  const draw = button('', () => perform(player, { type: 'draw' }), 'pile pile-draw', state.phase !== 'choose'); draw.append(el('span', '✳', 'pile-symbol'), el('span', 'PIOCHE', 'pile-label'));
+  const discard = button('', () => { pending = 'discard'; notice = ''; render(); }, `pile pile-discard ${pending === 'discard' ? 'selected' : ''}`, state.phase !== 'choose'); discard.append(el('span', String(v.discard), 'pile-number'), el('span', 'DÉFAUSSE', 'pile-label'));
+  table.append(draw, discard);
+  if (state.phase === 'drawn') { const drawn = el('div', '', 'drawn-card'); drawn.append(el('span', String(v.drawn), 'pile-number'), el('span', 'PIOCHÉE', 'pile-label')); table.append(drawn); }
+  root.append(table);
+  if (state.phase === 'drawn') { const actions = el('div', '', 'actions'); actions.append(button('Échanger', () => { pending = 'swap'; notice = ''; render(); }, `primary ${pending === 'swap' ? 'selected' : ''}`), button('Défausser', () => { pending = 'throw'; notice = ''; render(); }, `outline ${pending === 'throw' ? 'selected' : ''}`)); root.append(actions); }
+  sectionTitle('Votre jeu', state.phase === 'reveal' ? 'TOUCHEZ POUR RETOURNER' : '12 CARTES AU DÉPART');
+  const grid = el('div', '', 'sky-grid'); v.boards[player].forEach((c, i) => grid.append(skyCard(c, i, true))); root.append(grid);
+  sectionTitle('Jeu adverse', 'CARTES VISIBLES'); const other = el('div', '', 'sky-grid opponent-grid'); v.boards[1 - player].forEach((c, i) => other.append(skyCard(c, i, false))); root.append(other);
+}
+function colors(fn) { const row = el('div', '', 'color-picker'); for (const c of ['rouge', 'jaune', 'vert', 'bleu']) row.append(button(c, () => fn(c), `color-choice ${c}`)); root.append(row); }
+function unoGame() {
+  const v = network ? state : uno.view(state, player);
+  if (state.phase === 'openingColor') { prompt('Un joker ouvre la partie. Choisissez la première couleur.'); colors(color => perform(player, { type: 'openingColor', color })); return; }
+  if (state.phase === 'challenge') { prompt('Votre adversaire a joué un +4. Acceptez-le ou contestez son coup.'); const row = el('div', '', 'actions'); row.append(button('Accepter le +4', () => perform(player, { type: 'acceptFour' }), 'primary'), button('Contester', () => perform(player, { type: 'challengeFour' }), 'outline')); root.append(row); return; }
+  prompt(notice || (state.phase === 'drawn' ? 'Jouez la carte piochée si possible, ou passez votre tour.' : 'Posez une carte de la même couleur, du même symbole ou un joker.'));
+  sectionTitle('La table', `${v.opponentCount} carte${v.opponentCount === 1 ? '' : 's'} chez l’adversaire`);
+  const table = el('div', '', 'uno-table');
+  const top = el('div', '', `uno-top ${v.top.color ?? 'joker'}`); top.append(el('small', v.top.color ?? 'joker'), el('strong', v.top.value));
+  const meta = el('div', '', 'table-meta'); meta.append(el('span', 'COULEUR EN JEU', 'overline'), el('strong', v.color ?? 'À choisir'), el('span', `${v.pileCount} cartes dans la pioche`, 'muted')); table.append(top, meta); root.append(table);
+  const actions = el('div', '', 'actions'); actions.append(button('Piocher', () => perform(player, { type: 'draw' }), 'primary', state.phase !== 'play'), button('Passer', () => perform(player, { type: 'pass' }), 'outline', state.phase !== 'drawn')); root.append(actions);
+  if (state.unoWindow?.player !== player && state.unoWindow) root.append(button('Signaler l’oubli de UNO', () => perform(player, { type: 'catchUno' }), 'text-action'));
+  sectionTitle('Votre main', `${v.hand.length} CARTE${v.hand.length === 1 ? '' : 'S'}`);
+  const hand = el('div', '', 'uno-hand'); v.hand.forEach((card, index) => {
+    const b = button('', () => { if (card.color === null) { pending = index; render(); } else perform(player, { type: 'play', index, sayUno: announce }); }, `uno-card ${card.color ?? 'joker'} ${pending === index ? 'selected' : ''}`);
+    b.append(el('small', card.color ?? 'joker'), el('strong', card.value)); b.setAttribute('aria-label', `${card.color ?? 'joker'} ${card.value}`); hand.append(b);
+  }); root.append(hand);
+  const label = el('label', '', 'uno-toggle'); const input = document.createElement('input'); input.type = 'checkbox'; input.checked = announce; input.addEventListener('change', () => { announce = input.checked; }); label.append(input, el('span', 'Annoncer UNO en jouant cette carte')); root.append(label);
+  if (pending !== null) { sectionTitle('Choisissez une couleur'); colors(color => perform(player, { type: 'play', index: pending, color, sayUno: announce })); }
+}
+function result() {
+  const winner = game === 'skyjo' ? (state.result.points[0] === state.result.points[1] ? null : state.result.points[0] < state.result.points[1] ? 0 : 1) : state.result.winner;
+  const section = el('section', '', 'center-screen result-screen'); section.append(el('div', '✳', 'pass-symbol'), pill('FIN DE MANCHE', 'eyebrow'), el('h1', winner === null ? 'Égalité parfaite.' : `Bravo, joueur ${winner + 1} !`), el('p', game === 'skyjo' ? `Points de la manche : ${state.result.points.join(' · ')}` : `Vous remportez ${state.result.points} points.`));
+  const score = el('div', '', 'final-score'); score.append(el('span', 'SCORE TOTAL', 'overline'), el('strong', state.scores.join('  ·  '))); section.append(score);
+  if (state.result.gameOver) section.append(el('p', 'La partie est terminée. Revenez à l’accueil pour rejouer.'));
+  else if (!network || (role === 'host' && connected)) section.append(button('Manche suivante  →', () => start(game, true), 'primary wide')); else section.append(el('p', 'En attente de la prochaine manche.'));
+  section.append(button('Retour à l’accueil', () => { if(network) sendNative('stop'); network=false; role=null; arbiter=null; mode = 'menu'; render(); }, 'text-action')); root.append(section);
+}
+function render() {
+  root.replaceChildren(); root.className = mode === 'menu' ? 'app app-home' : 'app app-game';
+  if (mode === 'menu') { menu(); return; }
+  if (mode === 'lobby') { lobby(); return; }
+  root.append(header()); if (mode === 'pass') { renderPass(); return; } if (mode === 'result') { result(); return; }
+  scoreHeader();
+  if(network && !connected) { prompt('Connexion interrompue. Quittez et rejoignez à nouveau pour reprendre.'); root.append(button('Rejoindre à nouveau',()=>sendNative('start',{role}), 'primary')); return; }
+  if(network && awaiting) { prompt('Envoi du coup…'); return; }
+  if(network && ((game==='skyjo' && state.phase==='reveal' && state.reveals[player] >= 2) || (state.phase!=='reveal' && state.turn!==player))) { prompt('Au tour de votre partenaire.'); root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { sendNative('stop'); network=false; role=null; arbiter=null; mode='menu'; render(); } }, 'quit-button')); return; }
+  if (game === 'skyjo') skyjo(); else unoGame();
+  root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { if(network) sendNative('stop'); network=false;role=null;arbiter=null; mode = 'menu'; pending = null; render(); } }, 'quit-button'));
+}
+render();
