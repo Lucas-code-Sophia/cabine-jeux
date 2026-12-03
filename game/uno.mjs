@@ -16,7 +16,7 @@ export function newRound({scores=[0,0],dealer=1,random=Math.random}={}){
  let pile=shuffle(deck(),random);const hands=[[],[]];for(let i=0;i<7;i++)for(let p=0;p<2;p++)hands[p].push(pile.pop());
  // Les cartes d'ouverture spéciales sont traitées selon la notice.
  let first=pile.pop();while(first.value==='+4'){pile.unshift(first);first=pile.pop()}
- let s={pile,hands,discard:[first],color:first.color,turn:1-dealer,dealer,scores:[...scores],phase:'play',drawnIndex:null,pending:null,unoWindow:null,result:null};
+ let s={pile,hands,discard:[first],color:first.color,turn:1-dealer,dealer,scores:[...scores],phase:'play',drawnIndex:null,pending:null,challengeResult:null,unoWindow:null,result:null};
  if(first.value==='joker'){s.phase='openingColor'}
  else if(first.value==='inverse'||first.value==='passe')s.turn=dealer;
  else if(first.value==='+2'){draw(s,2,random);s.turn=dealer}
@@ -41,9 +41,20 @@ export function apply(state,player,action,random=Math.random){
  if(action.type==='openingColor') {check(s.phase==='openingColor'&&colors.includes(action.color),'Couleur invalide');s.color=action.color;s.phase='play';return s}
  if(action.type==='acceptFour'||action.type==='challengeFour'){
   check(s.phase==='challenge'&&s.pending,'Aucun +4 à résoudre');const p=s.pending;
-  if(action.type==='challengeFour'&&!p.legal){s.turn=p.player;draw(s,4,random);s.turn=player;s.pending=null;s.phase='play';return s}
-  draw(s,action.type==='challengeFour'?6:4,random);s.pending=null;
+  if(action.type==='challengeFour') {
+    if (!p.legal) { s.turn=p.player; draw(s,4,random); s.turn=player; }
+    else draw(s,6,random);
+    s.challengeResult={challenger:player, player:p.player, legal:p.legal, last:p.last, hand:p.hand};
+    s.pending=null; s.phase='challengeResult'; return s;
+  }
+  draw(s,4,random);s.pending=null;
   if(p.last){settle(s,p.player);return s}next(s,p.player,true);return s;
+ }
+ if(action.type==='ackChallenge') {
+  check(s.phase==='challengeResult' && s.challengeResult?.challenger===player,'Aucun résultat à confirmer');
+  const result=s.challengeResult;s.challengeResult=null;
+  if(!result.legal){s.phase='play';s.turn=player;return s}
+  if(result.last){settle(s,result.player);return s}next(s,result.player,true);return s;
  }
  if(action.type==='draw') {check(s.phase==='play','Pioche impossible');draw(s,1,random);s.drawnIndex=s.hands[player].length-1;s.phase='drawn';return s}
  if(action.type==='pass') {check(s.phase==='drawn','Impossible de passer');next(s,player);return s}
@@ -61,4 +72,4 @@ export function apply(state,player,action,random=Math.random){
  if(last){settle(s,player);return s}
  next(s,player,['passe','inverse'].includes(c.value));return s;
 }
-export function view(s,player){check(player===0||player===1,'Joueur invalide');return {hand:s.hands[player],opponentCount:s.hands[1-player].length,top:s.discard.at(-1),color:s.color,pileCount:s.pile.length,turn:s.turn,phase:s.phase,scores:s.scores,unoWindow:s.unoWindow,result:s.result,drawnIndex:s.turn===player?s.drawnIndex:null};}
+export function view(s,player){check(player===0||player===1,'Joueur invalide');return {hand:s.hands[player],opponentCount:s.hands[1-player].length,top:s.discard.at(-1),color:s.color,pileCount:s.pile.length,turn:s.turn,phase:s.phase,scores:s.scores,unoWindow:s.unoWindow,result:s.result,drawnIndex:s.turn===player?s.drawnIndex:null,challengeResult:s.challengeResult?.challenger===player?s.challengeResult:null};}

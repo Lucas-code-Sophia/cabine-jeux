@@ -111,3 +111,11 @@ L'icône iOS se trouve dans `ios/Assets.xcassets` et le bouton Règles affiche u
 La conformité exhaustive des jeux n'est pas garantie. Pour UNO, la révélation de la main pendant une contestation du +4 et la fenêtre d'annonce UNO restent simplifiées ; certains cas de fin, départ et égalités doivent être vérifiés. Pour SKYJO, le départ en cas d'égalité initiale utilise le joueur 1 par convention. Les règles affichées sont un résumé, pas une preuve de conformité complète.
 
 La première compilation Xcode, le rendu WebKit, les connexions Bluetooth sur les deux iPhone, les reprises après interruption et la distribution TestFlight restent à vérifier. L'hôte doit rester ouvert : sa fermeture fait perdre la partie ; la connexion au premier périphérique détecté n'est pas authentifiée. Ne pas considérer le jeu prêt pour un vol avant une partie complète en mode avion sur les deux appareils. Vérifier les droits sur les noms et jeux avant toute publication.
+
+## Règles et animations — révision
+
+La référence UNO à 108 cartes est la [notice Mattel 53641](https://service.mattel.com/instruction_sheets/53641.pdf) et, pour les règles à deux, la [notice Mattel 42003](https://service.mattel.com/instruction_sheets/42003-Eng.pdf). La référence SKYJO classique est la [notice Magilano](https://digitalassets.sallinggroup.com/image/upload/f45176eeeb808d1afe6412fef0db9e27.pdf). Les éditions et règles maison peuvent différer.
+
+Lors d’une contestation de +4, la main au moment du coup est montrée au seul joueur qui conteste ; les pénalités et la fin sur +4 sont testées. La pioche et le retournement des cartes disposent d’animations CSS locales et respectent le réglage de réduction des mouvements. Le résultat final affiche le gagnant selon le score cumulé.
+
+Reste à valider : tirage du premier donneur UNO (l’application choisit actuellement un donneur fixe), convention en cas d’égalité des deux cartes SKYJO révélées, fenêtre de signalement UNO dans toutes les situations, animation/rendu dans WebKit, reconnexion et partie complète sur appareils. Les tests ne prouvent pas la conformité exhaustive.
