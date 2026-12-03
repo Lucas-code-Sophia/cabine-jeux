@@ -155,7 +155,7 @@ function scoreHeader() {
 }
 function prompt(text) { const box = el('div', '', 'prompt'); box.append(el('span', '✦', 'prompt-icon'), el('span', text)); root.append(box); }
 function sectionTitle(title, detail = '') { const row = el('div', '', 'board-heading'); row.append(el('h2', title), el('span', detail, 'muted')); root.append(row); }
-function skyCard(card, index, own) {
+function skyCard(card, index, own, readOnly = false) {
   const label = card === null ? '' : card.visible ? String(card.value) : '✳';
   const cls = `sky-card ${lastAction?.index === index && ['reveal','swapDrawn','takeDiscard','discardDrawn'].includes(lastAction?.type) && own ? 'card-flip' : ''} ${card === null ? 'removed' : card.visible ? `value value-${Math.max(-2, Math.min(12, card.value))}` : 'face-down'} ${own ? '' : 'opponent-card'}`;
   const b = button(label, () => {
@@ -164,24 +164,24 @@ function skyCard(card, index, own) {
     else if (pending === 'swap') perform(player, { type: 'swapDrawn', index });
     else if (pending === 'throw') perform(player, { type: 'discardDrawn', index });
     else { notice = 'Choisissez d’abord une action au centre de la table.'; render(); }
-  }, cls, !own || card === null);
+  }, cls, !own || card === null || readOnly);
   b.setAttribute('aria-label', card === null ? 'Emplacement vide' : card.visible ? `Carte ${card.value}` : `Carte cachée ${index + 1}`);
   return b;
 }
-function skyjo() {
+function skyjo(readOnly = false) {
   const v = network ? state : sky.view(state, player);
-  const instruction = notice || (state.phase === 'reveal' ? `Retournez deux cartes de votre choix (${state.reveals[player]}/2).` : pending === 'discard' ? 'Choisissez une carte à échanger avec la défausse.' : pending === 'swap' ? 'Choisissez une carte à remplacer par votre pioche.' : pending === 'throw' ? 'Choisissez une carte cachée à retourner.' : state.phase === 'choose' ? 'Prenez une carte dans la pioche ou la défausse.' : 'Gardez la carte piochée ou défaussez-la.');
+  const instruction = readOnly ? 'Au tour de votre partenaire.' : notice || (state.phase === 'reveal' ? `Retournez deux cartes de votre choix (${state.reveals[player]}/2).` : pending === 'discard' ? 'Choisissez une carte à échanger avec la défausse.' : pending === 'swap' ? 'Choisissez une carte à remplacer par votre pioche.' : pending === 'throw' ? 'Choisissez une carte cachée à retourner.' : state.phase === 'choose' ? 'Prenez une carte dans la pioche ou la défausse.' : 'Gardez la carte piochée ou défaussez-la.');
   prompt(instruction);
   sectionTitle('La table', `${v.pileCount} cartes restantes`);
   const table = el('div', '', 'table-row');
-  const draw = button('', () => perform(player, { type: 'draw' }), 'pile pile-draw', state.phase !== 'choose'); draw.append(el('span', '✳', 'pile-symbol'), el('span', 'PIOCHE', 'pile-label'));
-  const discard = button('', () => { pending = 'discard'; notice = ''; render(); }, `pile pile-discard ${pending === 'discard' ? 'selected' : ''}`, state.phase !== 'choose'); discard.append(el('span', String(v.discard), 'pile-number'), el('span', 'DÉFAUSSE', 'pile-label'));
+  const draw = button('', () => perform(player, { type: 'draw' }), 'pile pile-draw', readOnly || state.phase !== 'choose'); draw.append(el('span', '✳', 'pile-symbol'), el('span', 'PIOCHE', 'pile-label'));
+  const discard = button('', () => { pending = 'discard'; notice = ''; render(); }, `pile pile-discard ${pending === 'discard' ? 'selected' : ''}`, readOnly || state.phase !== 'choose'); discard.append(el('span', String(v.discard), 'pile-number'), el('span', 'DÉFAUSSE', 'pile-label'));
   table.append(draw, discard);
-  if (state.phase === 'drawn') { const drawn = el('div', '', `drawn-card ${lastAction?.type === 'draw' ? 'card-deal' : ''}`); drawn.append(el('span', String(v.drawn), 'pile-number'), el('span', 'PIOCHÉE', 'pile-label')); table.append(drawn); }
+  if (state.phase === 'drawn' && !readOnly) { const drawn = el('div', '', `drawn-card ${lastAction?.type === 'draw' ? 'card-deal' : ''}`); drawn.append(el('span', String(v.drawn), 'pile-number'), el('span', 'PIOCHÉE', 'pile-label')); table.append(drawn); }
   root.append(table);
-  if (state.phase === 'drawn') { const actions = el('div', '', 'actions'); actions.append(button('Échanger', () => { pending = 'swap'; notice = ''; render(); }, `primary ${pending === 'swap' ? 'selected' : ''}`), button('Défausser', () => { pending = 'throw'; notice = ''; render(); }, `outline ${pending === 'throw' ? 'selected' : ''}`)); root.append(actions); }
-  sectionTitle('Votre jeu', state.phase === 'reveal' ? 'TOUCHEZ POUR RETOURNER' : '12 CARTES AU DÉPART');
-  const grid = el('div', '', 'sky-grid'); v.boards[player].forEach((c, i) => grid.append(skyCard(c, i, true))); root.append(grid);
+  if (state.phase === 'drawn' && !readOnly) { const actions = el('div', '', 'actions'); actions.append(button('Échanger', () => { pending = 'swap'; notice = ''; render(); }, `primary ${pending === 'swap' ? 'selected' : ''}`), button('Défausser', () => { pending = 'throw'; notice = ''; render(); }, `outline ${pending === 'throw' ? 'selected' : ''}`)); root.append(actions); }
+  sectionTitle('Votre jeu', readOnly ? 'EN ATTENTE' : state.phase === 'reveal' ? 'TOUCHEZ POUR RETOURNER' : '12 CARTES AU DÉPART');
+  const grid = el('div', '', 'sky-grid'); v.boards[player].forEach((c, i) => grid.append(skyCard(c, i, true, readOnly))); root.append(grid);
   sectionTitle('Jeu adverse', 'CARTES VISIBLES'); const other = el('div', '', 'sky-grid opponent-grid'); v.boards[1 - player].forEach((c, i) => other.append(skyCard(c, i, false))); root.append(other);
 }
 function colors(fn) { const row = el('div', '', 'color-picker'); for (const c of ['rouge', 'jaune', 'vert', 'bleu']) row.append(button(c, () => fn(c), `color-choice ${c}`)); root.append(row); }
@@ -220,9 +220,9 @@ function render() {
   root.append(header()); if (mode === 'reveal-confirm') { renderRevealConfirmation(); return; } if (mode === 'pass') { renderPass(); return; } if (mode === 'result') { result(); return; }
   scoreHeader();
   if(network && !connected) { prompt('Connexion interrompue. Quittez et rejoignez à nouveau pour reprendre.'); root.append(button('Rejoindre à nouveau',()=>sendNative('start',{role}), 'primary')); return; }
-  if(network && awaiting) { prompt('Envoi du coup…'); return; }
-  if(network && ((game==='skyjo' && state.phase==='reveal' && state.reveals[player] >= 2) || (state.phase!=='reveal' && state.turn!==player))) { prompt('Au tour de votre partenaire.'); if(game==='uno' && state.unoWindow && state.unoWindow.player !== player) root.append(button('Signaler l’oubli de UNO',()=>perform(player,{type:'catchUno'}),'primary'));  root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { sendNative('stop'); network=false; role=null; arbiter=null; mode='menu'; render(); } }, 'quit-button')); return; }
-  if (game === 'skyjo') skyjo(); else unoGame();
+  const waiting = network && (awaiting || (game === 'skyjo' && state.phase === 'reveal' ? (state.reveals[0] < 2 ? player !== 0 : player !== 1 || state.reveals[1] >= 2) : state.turn !== player));
+  if (waiting && game !== 'skyjo') { prompt(awaiting ? 'Envoi du coup…' : 'Au tour de votre partenaire.'); if(state.unoWindow && state.unoWindow.player !== player && !awaiting) root.append(button('Signaler l’oubli de UNO',()=>perform(player,{type:'catchUno'}),'primary')); }
+  else if (game === 'skyjo') skyjo(waiting); else unoGame();
   root.append(button('Quitter la partie', () => { if (window.confirm('Quitter la partie en cours ?')) { if(network) sendNative('stop'); network=false;role=null;arbiter=null; mode = 'menu'; pending = null; render(); } }, 'quit-button'));
 }
 render();
