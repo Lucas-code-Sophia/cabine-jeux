@@ -49,7 +49,8 @@ function perform(p, action) {
     state = (game === 'skyjo' ? sky : uno).apply(state, p, action);
     notice = ''; pending = null; announce = false;
     if (state.phase === 'finished') mode = 'result';
-    else if (game === 'skyjo' && state.phase === 'reveal') { if (state.reveals[p] === 2) { passTo(1 - p); return; } }
+    else if (game === 'skyjo' && action.type === 'reveal' && state.reveals[p] === 2) { mode = 'reveal-confirm'; render(); return; }
+    else if (game === 'skyjo' && state.phase === 'reveal') { /* Le même joueur retourne sa seconde carte. */ }
     else if (state.turn !== p) { passTo(state.turn); return; }
     render();
   } catch (error) { notice = error.message; render(); }
@@ -132,6 +133,16 @@ function lobby() {
   if (!connected && connectionStatus && !connectionStatus.includes('Initialisation')) panel.append(button('Réessayer',()=>sendNative('start',{role}),'outline wide'));
   panel.append(button('Annuler',()=>{sendNative('stop');network=false;role=null;arbiter=null;connected=false;mode='menu';render()},'text-action'));root.append(panel);
 }
+function renderRevealConfirmation() {
+  const section = el('section', '', 'reveal-summary');
+  section.append(el('div', 'SKYJO · MISE EN PLACE', 'overline'), el('h1', `Joueur ${player + 1}`, 'game-title'), el('p', 'Voici vos deux cartes retournées. Prenez le temps de les regarder.', 'reveal-explanation'));
+  const grid = el('div', '', 'sky-grid');
+  sky.view(state, player).boards[player].forEach((card, index) => grid.append(skyCard(card, index, false)));
+  section.append(grid);
+  const next = state.phase === 'reveal' ? 1 - player : state.turn;
+  section.append(button(next === player ? 'Continuer à jouer' : 'Passer au joueur suivant', () => passTo(next), 'primary wide'));
+  root.append(section);
+}
 function renderPass() {
   const section = el('section', '', 'center-screen');
   section.append(el('div', '✳', 'pass-symbol'), pill(names[game], 'eyebrow'), el('h1', `À toi, joueur ${player + 1}.`), el('p', 'Passez le téléphone à votre partenaire. Les cartes restent à l’abri des regards.'));
@@ -206,7 +217,7 @@ function render() {
   root.replaceChildren(); root.className = mode === 'menu' ? 'app app-home' : 'app app-game';
   if (mode === 'menu') { menu(); return; }
   if (mode === 'lobby') { lobby(); return; }
-  root.append(header()); if (mode === 'pass') { renderPass(); return; } if (mode === 'result') { result(); return; }
+  root.append(header()); if (mode === 'reveal-confirm') { renderRevealConfirmation(); return; } if (mode === 'pass') { renderPass(); return; } if (mode === 'result') { result(); return; }
   scoreHeader();
   if(network && !connected) { prompt('Connexion interrompue. Quittez et rejoignez à nouveau pour reprendre.'); root.append(button('Rejoindre à nouveau',()=>sendNative('start',{role}), 'primary')); return; }
   if(network && awaiting) { prompt('Envoi du coup…'); return; }
